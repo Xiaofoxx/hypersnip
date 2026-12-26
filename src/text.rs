@@ -325,6 +325,12 @@ pub fn auto_ocr() -> &'static str {
 pub fn auto_ocr_hint() -> &'static str {
     t!("Opens the recognized text window after copying the snip. Off by default")
 }
+pub fn pin_borderless() -> &'static str {
+    t!("No line around a pinned picture")
+}
+pub fn pin_borderless_hint() -> &'static str {
+    t!("Off: a pinned picture has a thin white line around it, so it stands out on a background of its own colour")
+}
 pub fn ocr_saved() -> &'static str {
     t!("Saved")
 }

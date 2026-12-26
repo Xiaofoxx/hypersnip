@@ -120,4 +120,6 @@ pub const EN: &[(&str, &str)] = &[
     ("GIF length", "GIF length"),
     ("The toolbar's GIF button records the chosen region this long. Stop ends it sooner", "The toolbar's GIF button records the chosen region this long. Stop ends it sooner"),
     ("{n} s", "{n} s"),
+    ("No line around a pinned picture", "No line around a pinned picture"),
+    ("Off: a pinned picture has a thin white line around it, so it stands out on a background of its own colour", "Off: a pinned picture has a thin white line around it, so it stands out on a background of its own colour"),
 ];

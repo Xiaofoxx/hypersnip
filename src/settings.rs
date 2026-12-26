@@ -110,6 +110,8 @@ pub struct Settings {
     pub ocr_language: String,
     /// Open the OCR preview automatically after each snip (off by default).
     pub auto_ocr: bool,
+    /// A pinned picture has no line around it (issue 21).
+    pub pin_borderless: bool,
 }
 
 pub const DEFAULT_QUALITY: u8 = 90;
@@ -130,6 +132,7 @@ impl Default for Settings {
             gif_seconds: 5,
             ocr_language: String::new(),
             auto_ocr: false,
+            pin_borderless: false,
         }
     }
 }
@@ -182,6 +185,9 @@ impl Settings {
         if let Some(v) = table.get("auto_ocr").and_then(|v| v.as_bool()) {
             s.auto_ocr = v;
         }
+        if let Some(v) = table.get("pin_borderless").and_then(|v| v.as_bool()) {
+            s.pin_borderless = v;
+        }
         Ok(s)
     }
 
@@ -202,6 +208,7 @@ impl Settings {
         t.insert("gif_seconds".into(), i64::from(self.gif_seconds).into());
         t.insert("ocr_language".into(), self.ocr_language.clone().into());
         t.insert("auto_ocr".into(), self.auto_ocr.into());
+        t.insert("pin_borderless".into(), self.pin_borderless.into());
         t.to_string()
     }
 
@@ -304,7 +311,7 @@ mod tests {
     #[test]
     fn the_defaults_do_nothing_beyond_the_clipboard() {
         let s = Settings::default();
-        assert!(!s.autosave && !s.instant && !s.start_with_windows);
+        assert!(!s.autosave && !s.instant && !s.start_with_windows && !s.pin_borderless);
         assert!(s.sound, "the snip sound is on until turned off, as in rustyfiles' built-in snip");
         assert!(s.hotkey.is_empty() && s.save_dir.is_empty());
         assert_eq!((s.format, s.quality), (Format::Png, 90));
@@ -313,7 +320,7 @@ mod tests {
 
     #[test]
     fn it_round_trips() {
-        let s = Settings { save_dir: r"D:\shots".into(), last_save_as_dir: r"E:\other".into(), autosave: true, instant: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true, after_snip: AfterSnip::Windows, sound: false, gif_seconds: 15, ocr_language: "en-US".into(), auto_ocr: true };
+        let s = Settings { save_dir: r"D:\shots".into(), last_save_as_dir: r"E:\other".into(), autosave: true, instant: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true, after_snip: AfterSnip::Windows, sound: false, gif_seconds: 15, ocr_language: "en-US".into(), auto_ocr: true, pin_borderless: true };
         assert_eq!(Settings::parse(&s.to_toml()).unwrap(), s);
     }
 
