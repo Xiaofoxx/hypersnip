@@ -1,7 +1,8 @@
 //! `hypersnip.exe --copy <address>`: puts a snip or a GIF on the clipboard again, without a window. rustyfiles' HyperIsland starts it
 //! for the Copy button of hypersnip's notice (`win::island`). The addresses:
 //!
-//! * `hypersnip:snip/<id>`: a kept snip (`kept`), the picture as the snip itself puts it on the clipboard (PNG, `CF_DIBV5`, `CF_DIB`);
+//! * `hypersnip:snip/<id>`: a kept snip (`kept`), as the snip itself goes on the clipboard: the picture (PNG, `CF_DIBV5`, `CF_DIB`), or its
+//!   file with Settings › Copy snips as files on;
 //! * `hypersnip:file/<path>`: a GIF recording, the path percent-encoded; the file goes on the clipboard as a file (`CF_HDROP`), the
 //!   way the recording itself does. Only an absolute path to an existing `.gif` is taken: the address comes from outside the process.
 
@@ -60,6 +61,9 @@ pub fn run(address: &str) -> Result<(), String> {
     match target {
         Target::Snip(id) => {
             let path = super::kept::find(id).ok_or("that snip is no longer kept")?;
+            if crate::settings::load().copy_file {
+                return super::clip::copy_file(&mut clip, &path);
+            }
             let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             let img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?.to_rgba8();
             let (width, height) = img.dimensions();

@@ -1295,7 +1295,7 @@ fn after_snip(made: finish::Made, on: usize, monitors: Vec<Monitor>, cx: &mut Ap
 /// as the Windows notification's). Blocking (the copy is written).
 fn island_notice(made: &finish::Made) -> crate::win::island::Notice {
     let o = &made.outcome;
-    let kept = made.file.as_ref().and_then(|f| crate::snip::kept::keep(f.bytes.as_slice(), f.ext));
+    let kept = made.keep();
     use crate::win::island::Action;
     let mut actions = Vec::new();
     // the buttons: Copy again (the kept copy), and Show in folder when the snip was saved
@@ -1321,7 +1321,7 @@ fn toast_for(made: &finish::Made) -> Result<(), String> {
     let o = &made.outcome;
     let title = notice::headline_text(plan::headline(o));
     let line = notice::subtitle(o, false);
-    let kept = made.file.as_ref().and_then(|f| crate::snip::kept::keep(f.bytes.as_slice(), f.ext));
+    let kept = made.keep();
     let pictured = |p: &std::path::Path| p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("png") || e.eq_ignore_ascii_case("jpg"));
     let image = match (&o.saved, &kept) {
         (Some(Ok(path)), _) if pictured(path) => Some(path.clone()),
