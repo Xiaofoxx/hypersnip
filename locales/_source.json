@@ -658,5 +658,17 @@
   "key": "{n} s",
   "tr": "{n} s",
   "en": "{n} s"
+ },
+ {
+  "id": "f700a27a",
+  "key": "No line around a pinned picture",
+  "tr": "No line around a pinned picture",
+  "en": "No line around a pinned picture"
+ },
+ {
+  "id": "b12c25cf",
+  "key": "Off: a pinned picture has a thin white line around it, so it stands out on a background of its own colour",
+  "tr": "Off: a pinned picture has a thin white line around it, so it stands out on a background of its own colour",
+  "en": "Off: a pinned picture has a thin white line around it, so it stands out on a background of its own colour"
  }
 ]
