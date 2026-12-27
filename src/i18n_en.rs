@@ -91,7 +91,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Hotkey", "Hotkey"),
     ("None", "None"),
     ("Press the keys…", "Press the keys…"),
-    ("A global shortcut for a snip. hypersnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself", "A global shortcut for a snip. hypersnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself"),
+    ("A global shortcut for a snip. hypersnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. While rustyfiles runs in place of Explorer, Win+Shift+S starts a snip too", "A global shortcut for a snip. hypersnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. While rustyfiles runs in place of Explorer, Win+Shift+S starts a snip too"),
     ("Another program has this shortcut", "Another program has this shortcut"),
     ("Clear", "Clear"),
     ("Print Screen", "Print Screen"),
@@ -120,4 +120,6 @@ pub const EN: &[(&str, &str)] = &[
     ("GIF length", "GIF length"),
     ("The toolbar's GIF button records the chosen region this long. Stop ends it sooner", "The toolbar's GIF button records the chosen region this long. Stop ends it sooner"),
     ("{n} s", "{n} s"),
+    ("No line around a pinned picture", "No line around a pinned picture"),
+    ("Off: a pinned picture has a thin white line around it, so it stands out on a background of its own colour", "Off: a pinned picture has a thin white line around it, so it stands out on a background of its own colour"),
 ];

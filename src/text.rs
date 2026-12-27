@@ -137,7 +137,7 @@ pub fn hotkey_prompt() -> &'static str {
     t!("Press the keys…")
 }
 pub fn hotkey_hint() -> &'static str {
-    t!("A global shortcut for a snip. hypersnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself")
+    t!("A global shortcut for a snip. hypersnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. While rustyfiles runs in place of Explorer, Win+Shift+S starts a snip too")
 }
 pub fn hotkey_taken() -> &'static str {
     t!("Another program has this shortcut")
@@ -324,6 +324,12 @@ pub fn auto_ocr() -> &'static str {
 }
 pub fn auto_ocr_hint() -> &'static str {
     t!("Opens the recognized text window after copying the snip. Off by default")
+}
+pub fn pin_borderless() -> &'static str {
+    t!("No line around a pinned picture")
+}
+pub fn pin_borderless_hint() -> &'static str {
+    t!("Off: a pinned picture has a thin white line around it, so it stands out on a background of its own colour")
 }
 pub fn ocr_saved() -> &'static str {
     t!("Saved")

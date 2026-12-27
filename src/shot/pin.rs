@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
@@ -14,6 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::rect::Rect;
+use crate::settings::Settings;
 
 const MIN_SCALE: f32 = 0.25;
 const MAX_SCALE: f32 = 4.0;
@@ -120,6 +122,8 @@ impl PinView {
 impl Render for PinView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let image = self.image.clone();
+        // the line tells the picture from a background of its own colour; the settings can leave it out (issue 21)
+        let line = !cx.try_global::<Settings>().is_some_and(|s| s.pin_borderless);
         div()
             .id("pin-window")
             .group("pin")
@@ -127,8 +131,7 @@ impl Render for PinView {
             .relative()
             .size_full()
             .overflow_hidden()
-            .border_1()
-            .border_color(hsla(0.0, 0.0, 1.0, 0.35))
+            .when(line, |d| d.border_1().border_color(hsla(0.0, 0.0, 1.0, 0.35)))
             .cursor_grab()
             .on_mouse_down(
                 MouseButton::Left,
@@ -147,7 +150,8 @@ impl Render for PinView {
                     Self::close(window, cx);
                 }
             }))
-            .child(img(image).size_full())
+            // filled: the window's shape is a pixel off the picture's, and the strip left beside it showed as a white line (issue 21)
+            .child(img(image).size_full().object_fit(ObjectFit::Fill))
             .child(
                 div()
                     .id("pin-close")
