@@ -1,5 +1,6 @@
 //! Interface language, in rustyfiles' format so its maintainer's translation tools work on it: `t!("key")` returns
-//! the text for the active language; English comes from `i18n_en::EN`, other languages from `locales/<code>.json`
+//! the text for the active language; English comes from `i18n_en::EN`, Russian from `i18n_ru::RU`, other languages
+//! from `locales/<code>.json`
 //! (`{"<id>": "text"}`, embedded at build time, see build.rs), where the id of a key is its FNV-1a 32 hash in hex and
 //! `locales/_source.json` lists every key with its id. A missing text falls back to English, then to the key.
 //!
@@ -10,11 +11,12 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use crate::i18n_en::EN;
+use crate::i18n_ru::RU;
 
 include!(concat!(env!("OUT_DIR"), "/locales.rs"));
 
 struct Active {
-    /// The locale file's texts by id; `None` for English (and for Turkish until there are Turkish keys).
+    /// The translated texts by id; `None` for English (and for Turkish until there are Turkish keys).
     table: Option<HashMap<u32, &'static str>>,
 }
 
@@ -22,17 +24,24 @@ static ACTIVE: OnceLock<Active> = OnceLock::new();
 
 /// Sets the language for the rest of the run. `arg` is `--lang`'s value; `None` or "system" follows Windows.
 pub fn init(arg: Option<&str>) {
-    let tag = match arg.map(str::trim) {
-        Some(a) if !a.is_empty() && !a.eq_ignore_ascii_case("system") => a.to_string(),
-        _ => system_tag().unwrap_or_else(|| "en".into()),
-    };
-    let code = match_tag(&tag);
-    let table = code.and_then(|c| LOCALES.iter().find(|l| l.0 == c)).and_then(|l| parse(l.1));
+    let table = active_table(arg, system_tag);
     let _ = ACTIVE.set(Active { table });
 }
 
-/// The locale file for a language tag: the exact tag ("pt-BR"), then the language alone ("ru" for "ru-RU"). `None` is
-/// English. Turkish has no file: its texts are still the English keys. Chinese has two scripts: a tag like
+fn active_table(arg: Option<&str>, system: impl FnOnce() -> Option<String>) -> Option<HashMap<u32, &'static str>> {
+    let tag = match arg.map(str::trim) {
+        Some(a) if !a.is_empty() && !a.eq_ignore_ascii_case("system") => a.to_string(),
+        _ => system().unwrap_or_else(|| "en".into()),
+    };
+    let code = match_tag(&tag)?;
+    if code == "ru" {
+        return Some(RU.iter().map(|(key, text)| (key_id(key), *text)).collect());
+    }
+    LOCALES.iter().find(|l| l.0 == code).and_then(|l| parse(l.1))
+}
+
+/// The translation code for a language tag: the exact tag ("pt-BR"), then the language alone ("ru" for "ru-RU"). `None` is
+/// English. Russian has a built-in table. Turkish has no file: its texts are still the English keys. Chinese has two scripts: a tag like
 /// "zh-TW" (Windows' for Traditional Chinese) picks "zh-Hant", the rest ("zh-CN", "zh-Hans") "zh-Hans", as
 /// rustyfiles' own `match_tag` does, since it starts this add-on with its locale code ("zh-Hans"/"zh-Hant").
 fn match_tag(tag: &str) -> Option<&'static str> {
@@ -45,6 +54,9 @@ fn match_tag(tag: &str) -> Option<&'static str> {
     // exact tag first ("pt-BR", "zh-Hans")
     if let Some(code) = pick(tag) {
         return Some(code);
+    }
+    if lang == "ru" {
+        return Some("ru");
     }
     // Chinese: the script decides, not the region (as in rustyfiles' `match_tag`); "_" separators count too.
     if lang == "zh" {
@@ -185,11 +197,43 @@ mod tests {
     fn english_and_turkish_have_no_locale_file_and_other_tags_find_one_only_if_it_exists() {
         assert_eq!(match_tag("en-US"), None);
         assert_eq!(match_tag("tr"), None);
-        // (no translation has been delivered yet: the files come from rustyfiles' maintainer's runs, as for the other add-ons)
+        // Locale files come from rustyfiles' maintainer's translation runs.
         for (code, _) in LOCALES {
             assert_eq!(match_tag(code), Some(*code));
         }
         assert_eq!(match_tag("xx-YY"), None);
+    }
+
+    #[test]
+    fn russian_covers_every_english_key_with_the_same_placeholders() {
+        let table: HashMap<&str, &str> = RU.iter().copied().collect();
+        assert_eq!(table.len(), RU.len(), "duplicate Russian keys");
+        assert_eq!(table.len(), EN.len(), "Russian and English keys differ");
+        for (key, en) in EN {
+            let text = table.get(key).unwrap_or_else(|| panic!("missing Russian text for {key:?}"));
+            assert!(!text.trim().is_empty(), "empty Russian text for {key:?}");
+            assert_eq!(placeholders(text), placeholders(en), "Russian: {key:?}");
+        }
+    }
+
+    #[test]
+    fn russian_language_tags_select_russian_text() {
+        for tag in ["ru", "ru-RU", "ru-BY", "ru_KZ", "RU-ru"] {
+            assert_eq!(match_tag(tag), Some("ru"));
+            let table = active_table(Some(tag), || panic!("explicit language must take precedence")).unwrap();
+            assert_eq!(table.get(&key_id("Settings")), Some(&"Настройки"));
+        }
+    }
+
+    #[test]
+    fn system_language_is_used_unless_an_explicit_language_is_given() {
+        for arg in [None, Some("system"), Some(" SYSTEM "), Some(""), Some(" ")] {
+            let table = active_table(arg, || Some("ru-RU".into())).unwrap();
+            assert_eq!(table.get(&key_id("Copy")), Some(&"Копировать"));
+        }
+        assert!(active_table(Some(" en-US "), || panic!("explicit language must take precedence")).is_none());
+        assert!(active_table(None, || None).is_none());
+        assert!(active_table(None, || Some("xx-YY".into())).is_none());
     }
 
     #[test]

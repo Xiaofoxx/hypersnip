@@ -36,5 +36,9 @@ are planned. It can already record short GIF clips (described below); longer rec
 Settings live in `%APPDATA%\hypersnip\settings.toml` (`HYPERSNIP_CONFIG_DIR` for a test copy; `HYPERSNIP_MULTI_INSTANCE=1`
 lets a second copy run beside the first). Licence: MIT.
 
+The interface follows the Windows display language, including Russian. `--lang ru` (or `--lang ru-RU`)
+selects Russian explicitly, `--lang en` selects English, and `--lang system` follows Windows again.
+rustyfiles passes its own language choice when starting the add-on.
+
 Credits: the bolt in the logo is Lucide's "zap" (ISC); the interface font is Inal Sans (SIL OFL 1.1, see
 `assets/fonts/InalSans-OFL.txt`).
