@@ -129,6 +129,9 @@ struct Session {
     _tasks: Vec<Task<()>>,
     /// The hook that takes the keys from the program underneath; it goes off with the session.
     _keys: Option<KeyGrab>,
+    /// The window in front that held the pointer, a game: it lets go of it only when it is not in front, and until then no area can be
+    /// picked (Discord 2026-12-28). An overlay took the front from it; it gets it back when the overlay goes.
+    held_by: Option<isize>,
 }
 
 impl Global for Session {}
@@ -440,6 +443,8 @@ fn begin(captured: Captured, chosen: Option<Rect>, cx: &mut App) {
         return fail(&format!("{} pictures for {} monitors", sources.len(), monitors.len()), &monitors, cx);
     }
     let infos = crate::win::monitors::list();
+    // (read before our own windows are there)
+    let held_by = Some(crate::snip::place::foreground()).filter(|&w| w != 0 && !crate::snip::place::is_ours(w) && crate::snip::place::pointer_is_held());
     let pointer = crate::snip::place::cursor();
     let on = plan::toolbar_monitor(pointer, &monitors);
     let mut model = Model::new(monitors.clone(), windows);
@@ -568,7 +573,7 @@ fn begin(captured: Captured, chosen: Option<Rect>, cx: &mut App) {
             }
         }
     });
-    cx.set_global(Session { state, overlays, toolbar, annot_bar: None, _tasks: vec![keys], _keys: grab });
+    cx.set_global(Session { state, overlays, toolbar, annot_bar: None, _tasks: vec![keys], _keys: grab, held_by });
     #[cfg(debug_assertions)]
     crate::testhook::run(cx);
 
@@ -576,6 +581,7 @@ fn begin(captured: Captured, chosen: Option<Rect>, cx: &mut App) {
     let bar_handle = toolbar;
     cx.spawn(async move |cx| {
         let mut shown = 0usize;
+        let first = placed.first().map(|&(hwnd, _)| hwnd);
         for (hwnd, rect) in placed {
             if let Err(e) = crate::snip::place::prepare(hwnd) {
                 log::warn!("snip: {e:#}");
@@ -594,6 +600,10 @@ fn begin(captured: Captured, chosen: Option<Rect>, cx: &mut App) {
                 fail("no overlay window could be shown", &monitors, cx);
             });
             return;
+        }
+        // (before the toolbar, which then stands above it)
+        if let (Some(_), Some(hwnd)) = (held_by, first) {
+            crate::snip::place::take_front(hwnd);
         }
         if let (Some(hwnd), Some(h)) = (toolbar_hwnd, bar_handle) {
             crate::snip::place::prepare_small(hwnd);
@@ -1054,6 +1064,10 @@ fn close_session(cx: &mut App) -> Option<Session> {
         return None;
     }
     let s = cx.remove_global::<Session>();
+    // (only while the front is still ours: a program that came up meanwhile keeps it)
+    if let Some(game) = s.held_by.filter(|_| crate::snip::place::is_ours(crate::snip::place::foreground())) {
+        crate::snip::place::take_front(game);
+    }
     for h in &s.overlays {
         let _ = h.update(cx, |v, window, _| {
             v.release_picture(window);

@@ -268,6 +268,50 @@ pub fn foreground() -> isize {
     unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }.0 as isize
 }
 
+/// Whether the program in front keeps the pointer to itself now: it has hidden it, or shut it into a part of the screen, as games do.
+/// A pointer that cannot be read counts as free.
+pub fn pointer_is_held() -> bool {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{CURSOR_SHOWING, CURSORINFO, GetClipCursor, GetCursorInfo};
+    let [x, y, w, h, _] = screen_signature();
+    // SAFETY: plain reads into values of our own
+    unsafe {
+        let mut ci = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
+        let hidden = GetCursorInfo(&mut ci).is_ok() && (ci.flags.0 & CURSOR_SHOWING.0) == 0;
+        let mut c = RECT::default();
+        hidden || (GetClipCursor(&mut c).is_ok() && shut_in((c.left, c.top, c.right, c.bottom), (x, y, x + w, y + h)))
+    }
+}
+
+/// Whether the pointer's bounds leave out a part of the screens (left, top, right, bottom). Pure.
+fn shut_in(clip: (i32, i32, i32, i32), screen: (i32, i32, i32, i32)) -> bool {
+    clip.0 > screen.0 || clip.1 > screen.1 || clip.2 < screen.2 || clip.3 < screen.3
+}
+
+/// Brings a window to the front. Windows lets only the program that got the last input do that; sharing the input of the window in
+/// front for a moment is the way when the key was another program's (rustyfiles hands its Win+Shift+S over). When Windows still
+/// refuses, everything stays as it was: the overlay is up and the game keeps the pointer.
+pub fn take_front(hwnd: isize) {
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow};
+    let h = hwnd_of(hwnd);
+    // SAFETY: a window that is gone makes the calls fail and nothing else; the shared input is taken back at once
+    unsafe {
+        if SetForegroundWindow(h).as_bool() && GetForegroundWindow() == h {
+            return;
+        }
+        let me = GetCurrentThreadId();
+        let front = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        if front != 0 && front != me && AttachThreadInput(me, front, true).as_bool() {
+            let _ = SetForegroundWindow(h);
+            let _ = AttachThreadInput(me, front, false);
+        }
+        if GetForegroundWindow() != h {
+            log::warn!("snip: Windows did not let {hwnd:#x} come to the front");
+        }
+    }
+}
+
 /// The virtual screen's rectangle and the number of monitors, as one value: it differs after a monitor was plugged, unplugged or moved
 /// and is cheap enough to ask every few milliseconds (two metrics, no enumeration).
 pub fn screen_signature() -> [i32; 5] {
@@ -345,6 +389,14 @@ pub fn refit_width(hwnd: isize, width: i32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pointer_shut_into_a_part_of_the_screens_is_held() {
+        let screen = (0, -618, 4000, 1942);
+        assert!(!shut_in(screen, screen));
+        assert!(shut_in((0, 0, 2560, 1440), screen), "a game on one of two monitors");
+        assert!(shut_in((1280, 720, 1281, 721), (0, 0, 2560, 1440)), "held in the middle");
+    }
 
     #[test]
     fn a_refit_keeps_the_middle() {
