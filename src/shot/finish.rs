@@ -3,7 +3,7 @@
 //! of its own, after the overlay is gone ([`run`]); the steps are in [`process`], over a clipboard trait, so that the tests run them
 //! against a fake clipboard and a folder of their own and the real clipboard is never touched by a test.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::RenderImage;
@@ -12,10 +12,11 @@ use super::plan::Outcome;
 use crate::annot::model::Item;
 use crate::rect::Rect;
 use crate::settings::{Format, Settings};
-use crate::snip::clip::{ClipApi, SystemClipboard, write};
+use crate::snip::clip::{ClipApi, SystemClipboard, Written, copy_file, write};
 use crate::snip::encode::{Formats, file_bytes};
 use crate::snip::frame::{Part, crop_parts};
-use crate::snip::save::{LocalTime, save_file};
+use crate::snip::kept;
+use crate::snip::save::{LocalTime, file_name, save_file};
 use crate::snip::tone::Linear;
 
 /// One captured monitor as the overlay holds it: its place on the virtual screen and the picture, which the overlay draws and the cut
@@ -51,11 +52,13 @@ pub struct Output {
     pub format: Format,
     pub quality: u8,
     pub stem: String,
+    /// `Some`: the clipboard gets the snip as a file and no picture; the file is kept in this folder (`kept`).
+    pub copy_file: Option<PathBuf>,
 }
 
 impl Output {
     pub fn of(s: &Settings) -> Output {
-        Output { format: s.format, quality: s.quality, stem: crate::text::snip_name().to_string() }
+        Output { format: s.format, quality: s.quality, stem: crate::text::snip_name().to_string(), copy_file: s.copy_file.then(kept::dir) }
     }
 }
 
@@ -64,18 +67,27 @@ impl Output {
 pub struct FileBytes {
     pub bytes: Arc<Vec<u8>>,
     pub ext: &'static str,
+    /// The file name for the moment of the snip.
+    pub name: String,
 }
 
 /// What [`process`] made: the notice's facts and the file `Save` writes.
 pub struct Made {
     pub outcome: Outcome,
     pub file: Option<FileBytes>,
+    /// The kept copy the clipboard points to, when the snip was copied as a file.
+    kept: Option<(u64, PathBuf)>,
 }
 
 impl Made {
+    /// The kept copy a notification leads back to: its id and its path. Made now if the clipboard did not need one. Blocking.
+    pub fn keep(&self) -> Option<(u64, PathBuf)> {
+        self.kept.clone().or_else(|| self.file.as_ref().and_then(|f| kept::keep(&kept::dir(), &f.bytes, &f.name).ok()))
+    }
+
     /// A snip that came to nothing before there was a picture: the notice says it could not be taken. `why` goes to the log, not the user.
     pub fn failed(why: &str) -> Made {
-        Made { outcome: Outcome { size: None, copied: Err(why.to_string()), saved: None, has_png: false }, file: None }
+        Made { outcome: Outcome { size: None, copied: Err(why.to_string()), saved: None, has_png: false }, file: None, kept: None }
     }
 }
 
@@ -90,28 +102,35 @@ pub fn process(parts: &[Part<'_>], region: Rect, save_dir: Option<&Path>, clip: 
 #[allow(clippy::too_many_arguments)]
 pub fn process_items(parts: &[Part<'_>], region: Rect, items: &[Item], connect_steps: bool, save_dir: Option<&Path>, clip: &mut dyn ClipApi, now: &LocalTime, out: &Output) -> Made {
     let Some(mut frame) = crop_parts(parts, region) else {
-        return Made { outcome: Outcome { size: None, copied: Err("the region could not be cut".into()), saved: None, has_png: false }, file: None };
+        return Made { outcome: Outcome { size: None, copied: Err("the region could not be cut".into()), saved: None, has_png: false }, file: None, kept: None };
     };
     if !crate::annot::raster::render(&mut frame, (region.left, region.top), items, connect_steps) {
         log::warn!("snip: the annotations could not be drawn; the picture goes without them");
     }
     let size = (frame.width, frame.height);
-    let formats = Formats::of(&frame);
+    let formats = out.copy_file.is_none().then(|| Formats::of(&frame));
     // (the file is made while the frame is still here: PNG is the clipboard's bytes already, the others are made from the pixels)
-    let file = match out.format {
-        Format::Png => (!formats.png.is_empty()).then(|| FileBytes { bytes: Arc::new(formats.png.clone()), ext: Format::Png.extension() }),
-        other => {
-            let bytes = file_bytes(&frame, other, out.quality);
-            (!bytes.is_empty()).then(|| FileBytes { bytes: Arc::new(bytes), ext: other.extension() })
-        }
+    let bytes = match (&formats, out.format) {
+        (Some(f), Format::Png) => f.png.clone(),
+        (_, format) => file_bytes(&frame, format, out.quality),
     };
+    let ext = out.format.extension();
+    let file = (!bytes.is_empty()).then(|| FileBytes { bytes: Arc::new(bytes), ext, name: file_name(&out.stem, ext, now) });
     drop(frame);
-    let copied = write(clip, &formats);
+    let mut kept = None;
+    let copied = match (&formats, &file, &out.copy_file) {
+        (Some(f), _, _) => write(clip, f),
+        (None, Some(f), Some(dir)) => kept::keep(dir, &f.bytes, &f.name).map_err(|e| format!("{}: {e}", dir.display())).and_then(|k| {
+            let path = &kept.insert(k).1;
+            copy_file(clip, path).map(|()| Written::All)
+        }),
+        _ => Err("the picture could not be encoded".to_string()),
+    };
     let saved = match (save_dir, &file) {
         (Some(dir), Some(f)) => Some(save_file(dir, &f.bytes, &out.stem, f.ext, now).map_err(|e| e.to_string())),
         _ => None,
     };
-    Made { outcome: Outcome { size: Some(size), copied, saved, has_png: file.is_some() }, file }
+    Made { outcome: Outcome { size: Some(size), copied, saved, has_png: file.is_some() }, file, kept }
 }
 
 /// A clipboard that could not even be made: every step says why.
@@ -188,7 +207,7 @@ pub fn save_now(file: &FileBytes, settings: &Settings, stem: &str) -> Result<std
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::snip::clip::{Format, Written};
+    use crate::snip::clip::{Format, file_drop};
     use crate::snip::frame::Frame;
 
     /// A fake clipboard that keeps what it is given.
@@ -213,7 +232,7 @@ mod tests {
 
     const NOW: LocalTime = LocalTime { year: 2026, month: 11, day: 13, hour: 3, minute: 4, second: 5 };
     fn out() -> Output {
-        Output { format: crate::settings::Format::Png, quality: 90, stem: "Screen snip".into() }
+        Output { format: crate::settings::Format::Png, quality: 90, stem: "Screen snip".into(), copy_file: None }
     }
 
     /// A frame whose pixel at (x, y) says where it is.
@@ -403,7 +422,7 @@ mod tests {
         let parts = two_monitors(&a, &b);
         let s = Scratch::new("jpeg");
         let mut clip = Fake::default();
-        let jpeg = Output { format: crate::settings::Format::Jpeg, quality: 80, stem: "Screen snip".into() };
+        let jpeg = Output { format: crate::settings::Format::Jpeg, quality: 80, stem: "Screen snip".into(), copy_file: None };
         let made = process(&parts, Rect::new(10, 10, 110, 60), Some(&s.0), &mut clip, &NOW, &jpeg);
         let path = made.outcome.saved.clone().unwrap().unwrap();
         assert_eq!(path, s.0.join("Screen snip 2026-11-13 030405.jpg"));
@@ -415,5 +434,28 @@ mod tests {
         let webp = Output { format: crate::settings::Format::Webp, ..jpeg };
         let made = process(&parts, Rect::new(10, 10, 110, 60), None, &mut Fake::default(), &NOW, &webp);
         assert!(made.file.unwrap().bytes.starts_with(b"RIFF"));
+    }
+
+    #[test]
+    fn copied_as_a_file_the_clipboard_gets_the_kept_file_in_the_chosen_format_and_no_picture() {
+        let (a, b) = (marked(200, 100, 1), marked(120, 300, 2));
+        let parts = two_monitors(&a, &b);
+        let region = Rect::new(10, 10, 110, 60);
+        let s = Scratch::new("copy-file");
+        let as_file = Output { format: crate::settings::Format::Jpeg, copy_file: Some(s.0.join("snips")), ..out() };
+        // (a folder to save in that is a file: the save fails and does not take the copy with it)
+        std::fs::create_dir_all(&s.0).unwrap();
+        std::fs::write(s.0.join("no-folder"), b"x").unwrap();
+        for save_dir in [None, Some(s.0.join("saves")), Some(s.0.join("no-folder"))] {
+            let mut clip = Fake::default();
+            let made = process(&parts, region, save_dir.as_deref(), &mut clip, &NOW, &as_file);
+            let (_, path) = made.keep().unwrap();
+            assert_eq!(made.outcome.copied, Ok(Written::All));
+            assert_eq!(clip.stored, [(Format::FileDrop, file_drop(&path))]);
+            assert!(path.starts_with(s.0.join("snips")) && path.ends_with("Screen snip 2026-11-13 030405.jpg"), "never the saved file, which may be moved");
+            assert_eq!(std::fs::read(&path).unwrap(), *made.file.unwrap().bytes);
+            assert_eq!(made.outcome.saved.map(|r| r.is_ok()), save_dir.map(|d| d.ends_with("saves")));
+        }
+        assert_eq!(std::fs::read_dir(s.0.join("snips")).unwrap().count(), 3, "one copy of each snip");
     }
 }

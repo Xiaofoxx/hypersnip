@@ -127,6 +127,12 @@ pub fn jpeg_quality() -> &'static str {
 pub fn webp_note() -> &'static str {
     t!("WebP is saved without loss, so the quality does not apply to it")
 }
+pub fn copy_file() -> &'static str {
+    t!("Copy snips as files")
+}
+pub fn copy_file_hint() -> &'static str {
+    t!("In the picture format above. Off: copied as a full-size picture. Some programs, like Paint, can't paste a file")
+}
 pub fn hotkey() -> &'static str {
     t!("Hotkey")
 }

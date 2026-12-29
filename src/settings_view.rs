@@ -499,6 +499,12 @@ impl Render for SettingsView {
                     .child(row(text::picture_format(), (s.format == Format::Webp).then(text::webp_note), &look, formats))
                     .when(s.format == Format::Jpeg, |d| d.child(row(text::jpeg_quality(), None, &look, quality)))
                     .child(row(
+                        text::copy_file(),
+                        Some(text::copy_file_hint()),
+                        &look,
+                        switch("copy_file", s.copy_file, &look, cx, |this, cx| this.change(cx, |s| s.copy_file = !s.copy_file)),
+                    ))
+                    .child(row(
                         text::hotkey(),
                         Some(if !s.hotkey.is_empty() && !registered && !capturing {
                             text::hotkey_taken()

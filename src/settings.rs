@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::Global;
 
-/// The picture format of a saved snip. The clipboard always gets a PNG and the old bitmap formats, whatever this says.
+/// The picture format of a saved snip. The clipboard gets a PNG and the old bitmap formats whatever this says, unless
+/// [`Settings::copy_file`] is on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Format {
     #[default]
@@ -95,6 +96,9 @@ pub struct Settings {
     pub format: Format,
     /// JPEG quality, 1 to 100.
     pub quality: u8,
+    /// The clipboard gets the snip as a file in `format`, not as a picture: a picture is pasted as a PNG of the full size, which can
+    /// be many times the JPEG. Off by default, as programs that only take pictures (Paint) can't paste a file.
+    pub copy_file: bool,
     /// The global hotkey as `hotkey::Hotkey::text` writes it; empty is none.
     pub hotkey: String,
     /// Remembered for the settings window; the registry's `Run` value is what really starts it (`win::autostart`).
@@ -125,6 +129,7 @@ impl Default for Settings {
             instant: false,
             format: Format::Png,
             quality: DEFAULT_QUALITY,
+            copy_file: false,
             hotkey: String::new(),
             start_with_windows: false,
             after_snip: AfterSnip::Notice,
@@ -160,6 +165,9 @@ impl Settings {
         }
         if let Some(q) = table.get("quality").and_then(|v| v.as_integer()) {
             s.quality = q.clamp(1, 100) as u8;
+        }
+        if let Some(v) = table.get("copy_file").and_then(|v| v.as_bool()) {
+            s.copy_file = v;
         }
         if let Some(v) = table.get("hotkey").and_then(|v| v.as_str()) {
             // (only a hotkey that parses is kept: the file is read by a process that registers it)
@@ -201,6 +209,7 @@ impl Settings {
         t.insert("instant".into(), self.instant.into());
         t.insert("format".into(), self.format.code().into());
         t.insert("quality".into(), i64::from(self.quality).into());
+        t.insert("copy_file".into(), self.copy_file.into());
         t.insert("hotkey".into(), self.hotkey.clone().into());
         t.insert("start_with_windows".into(), self.start_with_windows.into());
         t.insert("after_snip".into(), self.after_snip.code().into());
@@ -311,7 +320,7 @@ mod tests {
     #[test]
     fn the_defaults_do_nothing_beyond_the_clipboard() {
         let s = Settings::default();
-        assert!(!s.autosave && !s.instant && !s.start_with_windows && !s.pin_borderless);
+        assert!(!s.autosave && !s.instant && !s.copy_file && !s.start_with_windows && !s.pin_borderless);
         assert!(s.sound, "the snip sound is on until turned off, as in rustyfiles' built-in snip");
         assert!(s.hotkey.is_empty() && s.save_dir.is_empty());
         assert_eq!((s.format, s.quality), (Format::Png, 90));
@@ -320,7 +329,7 @@ mod tests {
 
     #[test]
     fn it_round_trips() {
-        let s = Settings { save_dir: r"D:\shots".into(), last_save_as_dir: r"E:\other".into(), autosave: true, instant: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true, after_snip: AfterSnip::Windows, sound: false, gif_seconds: 15, ocr_language: "en-US".into(), auto_ocr: true, pin_borderless: true };
+        let s = Settings { save_dir: r"D:\shots".into(), last_save_as_dir: r"E:\other".into(), autosave: true, instant: true, format: Format::Jpeg, quality: 72, copy_file: true, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true, after_snip: AfterSnip::Windows, sound: false, gif_seconds: 15, ocr_language: "en-US".into(), auto_ocr: true, pin_borderless: true };
         assert_eq!(Settings::parse(&s.to_toml()).unwrap(), s);
     }
 

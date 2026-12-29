@@ -88,6 +88,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Picture format", "Picture format"),
     ("JPEG quality", "JPEG quality"),
     ("WebP is saved without loss, so the quality does not apply to it", "WebP is saved without loss, so the quality does not apply to it"),
+    ("Copy snips as files", "Copy snips as files"),
+    ("In the picture format above. Off: copied as a full-size picture. Some programs, like Paint, can't paste a file", "In the picture format above. Off: copied as a full-size picture. Some programs, like Paint, can't paste a file"),
     ("Hotkey", "Hotkey"),
     ("None", "None"),
     ("Press the keys…", "Press the keys…"),

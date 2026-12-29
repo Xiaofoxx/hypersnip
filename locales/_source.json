@@ -480,6 +480,18 @@
   "en": "WebP is saved without loss, so the quality does not apply to it"
  },
  {
+  "id": "09c17f20",
+  "key": "Copy snips as files",
+  "tr": "Copy snips as files",
+  "en": "Copy snips as files"
+ },
+ {
+  "id": "f6742855",
+  "key": "In the picture format above. Off: copied as a full-size picture. Some programs, like Paint, can't paste a file",
+  "tr": "In the picture format above. Off: copied as a full-size picture. Some programs, like Paint, can't paste a file",
+  "en": "In the picture format above. Off: copied as a full-size picture. Some programs, like Paint, can't paste a file"
+ },
+ {
   "id": "7a8cbe93",
   "key": "Hotkey",
   "tr": "Hotkey",
