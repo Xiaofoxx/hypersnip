@@ -176,7 +176,7 @@ fn ended(cx: &mut App) {
             if !QUIT_AFTER_SOUND.swap(true, Ordering::Relaxed) {
                 cx.spawn(async move |cx| {
                     cx.background_executor().timer(left).await;
-                    let _ = cx.update(|cx| {
+                    cx.update(|cx| {
                         QUIT_AFTER_SOUND.store(false, Ordering::Relaxed);
                         ended(cx);
                     });
