@@ -92,6 +92,8 @@ static STANDALONE: AtomicBool = AtomicBool::new(false);
 static END_WHEN_IDLE: AtomicBool = AtomicBool::new(false);
 /// A process that was only a snip shows the settings window itself, and ends when it is closed (`settings_here`).
 static SETTINGS_HERE: AtomicBool = AtomicBool::new(false);
+/// A quit waits for the snip sound to finish (`ended`): set while that wait is scheduled, so it is scheduled once.
+static QUIT_AFTER_SOUND: AtomicBool = AtomicBool::new(false);
 /// Snips that wait out their delay (a timer is not a window or a thread, and must not be ended under).
 static DELAYED: AtomicUsize = AtomicUsize::new(0);
 /// Pinned screenshot windows currently open on the desktop.
@@ -168,6 +170,21 @@ fn ended(cx: &mut App) {
         && !cx.has_global::<OcrHost>()
         && plan::nothing_left(CAPTURING.load(Ordering::Relaxed), WORKING.load(Ordering::Relaxed), cx.has_global::<Session>(), cx.has_global::<NoticeHost>())
     {
+        // the chime plays in this process: quitting now would cut it off (it was cut every time the snip went to HyperIsland)
+        let left = crate::win::sound::left();
+        if !left.is_zero() {
+            if !QUIT_AFTER_SOUND.swap(true, Ordering::Relaxed) {
+                cx.spawn(async move |cx| {
+                    cx.background_executor().timer(left).await;
+                    let _ = cx.update(|cx| {
+                        QUIT_AFTER_SOUND.store(false, Ordering::Relaxed);
+                        ended(cx);
+                    });
+                })
+                .detach();
+            }
+            return;
+        }
         cx.quit();
     }
 }
