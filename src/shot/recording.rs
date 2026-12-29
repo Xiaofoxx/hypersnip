@@ -104,9 +104,9 @@ impl RecorderView {
         }));
     }
 
-    fn finish(&mut self, result: Result<(PathBuf, bool), String>, cx: &mut Context<Self>) {
+    fn finish(&mut self, result: Result<Kept, String>, cx: &mut Context<Self>) {
         self.phase = match result {
-            Ok((path, copied)) => Phase::Done { path, copied },
+            Ok(Kept { saved: path, copied, .. }) => Phase::Done { path, copied },
             Err(e) => {
                 log::warn!("gif: {e}");
                 Phase::Failed
@@ -294,9 +294,33 @@ pub(super) fn start(region: Rect, cx: &mut App) {
     .detach();
 }
 
-/// Records into a temporary file, then saves it to the save folder under the snip's name scheme and puts the file on the clipboard.
-/// (path, copied)
-fn record_and_keep(region: Rect, seconds: u8, progress: Arc<Progress>, settings: &Settings) -> Result<(PathBuf, bool), String> {
+/// Where a recording ended up.
+struct Kept {
+    saved: PathBuf,
+    /// The clipboard's own file. It holds only a path, and the saved file may be moved before it is pasted.
+    own: PathBuf,
+    copied: bool,
+}
+
+/// How many recordings stay for the clipboard and its history.
+const KEEP: usize = 5;
+
+/// Gives the recording `tmp` the name of the saved file, beside it, and removes the oldest ones there.
+fn keep_for_clipboard(tmp: &std::path::Path, saved: &std::path::Path) -> std::io::Result<PathBuf> {
+    let (Some(dir), Some(name)) = (tmp.parent(), saved.file_name()) else { return Err(std::io::ErrorKind::InvalidInput.into()) };
+    let own = dir.join(name);
+    std::fs::rename(tmp, &own)?;
+    let mut others: Vec<_> = std::fs::read_dir(dir)?.flatten().filter(|e| e.path() != own).filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
+    others.sort_by_key(|o| std::cmp::Reverse(o.0));
+    for (_, old) in others.into_iter().skip(KEEP - 1) {
+        let _ = std::fs::remove_file(old);
+    }
+    Ok(own)
+}
+
+/// Records into a temporary file, then saves it to the save folder under the snip's name scheme and puts the temporary one on the
+/// clipboard.
+fn record_and_keep(region: Rect, seconds: u8, progress: Arc<Progress>, settings: &Settings) -> Result<Kept, String> {
     let dir = std::env::temp_dir().join("HyperSnip").join("gif");
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
@@ -308,26 +332,30 @@ fn record_and_keep(region: Rect, seconds: u8, progress: Arc<Progress>, settings:
         let bytes = std::fs::read(&tmp).map_err(|e| e.to_string())?;
         let folder = settings.save_folder().ok_or("no folder to save the GIF in")?;
         let path = crate::snip::save::save_file(&folder, &bytes, text::recording_name(), "gif", &crate::snip::save::local_time()).map_err(|e| format!("{}: {e}", folder.display()))?;
+        let own = keep_for_clipboard(&tmp, &path).unwrap_or_else(|e| {
+            log::warn!("gif: the clipboard gets the saved file: {e}");
+            path.clone()
+        });
         // (a scripted test run must not touch the user's own clipboard)
         #[cfg(debug_assertions)]
         if crate::testhook::no_clipboard() {
-            return Ok((path, true));
+            return Ok(Kept { saved: path, own, copied: true });
         }
-        let copied = match crate::snip::clip::SystemClipboard::new().and_then(|mut c| crate::snip::clip::copy_file(&mut c, &path)) {
+        let copied = match crate::snip::clip::SystemClipboard::new().and_then(|mut c| crate::snip::clip::copy_file(&mut c, &own)) {
             Ok(()) => true,
             Err(e) => {
                 log::warn!("gif: not copied: {e}");
                 false
             }
         };
-        Ok((path, copied))
+        Ok(Kept { saved: path, own, copied })
     })();
     let _ = std::fs::remove_file(&tmp);
     result
 }
 
 /// The recording is over: the panel says so (Settings › After a snip: the panel, a Windows notification, or nothing).
-fn after(result: Result<(PathBuf, bool), String>, handle: WindowHandle<RecorderView>, cx: &mut App) {
+fn after(result: Result<Kept, String>, handle: WindowHandle<RecorderView>, cx: &mut App) {
     let after = cx.try_global::<Settings>().map(|s| s.after_snip).unwrap_or_default();
     let ok = result.is_ok();
     // the chime, once the GIF is saved (the same switch as a snip's)
@@ -336,7 +364,7 @@ fn after(result: Result<(PathBuf, bool), String>, handle: WindowHandle<RecorderV
     }
     // (with the panel as the setting, a GIF that went well is offered to rustyfiles' HyperIsland first: a click there shows the file)
     if after == AfterSnip::Notice
-        && let Ok((path, copied)) = &result
+        && let Ok(Kept { saved: path, own, copied }) = &result
     {
         let n = crate::win::island::Notice {
             title: if *copied { text::gif_copied_and_saved() } else { text::gif_saved() }.to_string(),
@@ -345,7 +373,7 @@ fn after(result: Result<(PathBuf, bool), String>, handle: WindowHandle<RecorderV
             open: Some(path.display().to_string()),
             ms: 4000,
             actions: vec![
-                crate::win::island::Action::Run { label: text::island_copy().to_string(), verb: "copy", address: crate::snip::copy::file_uri(path) },
+                crate::win::island::Action::Run { label: text::island_copy().to_string(), verb: "copy", address: crate::snip::copy::file_uri(own) },
                 crate::win::island::Action::Show { label: text::island_show().to_string(), path: path.display().to_string() },
             ],
         };
@@ -368,7 +396,7 @@ fn after(result: Result<(PathBuf, bool), String>, handle: WindowHandle<RecorderV
     }
     if ok && after != AfterSnip::Notice {
         if after == AfterSnip::Windows
-            && let Ok((path, copied)) = &result
+            && let Ok(Kept { saved: path, copied, .. }) = &result
         {
             let title = if *copied { text::gif_copied_and_saved() } else { text::gif_saved() }.to_string();
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -399,7 +427,25 @@ fn close(cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::clock;
+    use super::{KEEP, clock, keep_for_clipboard};
+
+    #[test]
+    fn the_clipboards_recording_outlives_the_saved_one_and_only_the_newest_stay() {
+        let dir = std::env::temp_dir().join(format!("hypersnip-gif-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut last = dir.clone();
+        for i in 0..KEEP + 2 {
+            let tmp = dir.join("rec.gif");
+            std::fs::write(&tmp, b"GIF89a").unwrap();
+            // (a saved file that is gone already)
+            last = keep_for_clipboard(&tmp, &std::path::Path::new(r"C:\saves").join(format!("Screen recording {i}.gif"))).unwrap();
+            assert!(last.is_file() && !tmp.exists());
+        }
+        assert_eq!(last, dir.join(format!("Screen recording {}.gif", KEEP + 1)));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), KEEP);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_clock_counts_up_to_the_length() {
