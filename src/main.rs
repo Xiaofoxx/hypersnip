@@ -10,7 +10,6 @@ mod glass;
 mod hotkey;
 mod i18n;
 mod i18n_en;
-mod i18n_ru;
 mod look;
 mod rect;
 mod settings;
