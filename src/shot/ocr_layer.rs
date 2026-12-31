@@ -29,6 +29,12 @@ impl LiveText {
         had
     }
 
+    pub fn select_all(&mut self) {
+        if !self.words.is_empty() { self.anchor = Some(0); self.end = Some(self.words.len() - 1); self.dragging = false; }
+    }
+
+    pub fn dragging(&self) -> bool { self.dragging }
+
     fn hit(&self, p: (f32, f32)) -> Option<usize> {
         self.words.iter().position(|w| p.0 >= w.x && p.0 <= w.x + w.width && p.1 >= w.y && p.1 <= w.y + w.height)
     }

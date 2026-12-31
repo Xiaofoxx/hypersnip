@@ -26,7 +26,7 @@ pub fn toolbar_width(labels: f32) -> f32 {
 pub const TOOLBAR_TOP: f32 = 20.0;
 
 /// Compact single-row annotation bar, in logical pixels.
-pub const ANNOT_BAR_W: f32 = 880.0;
+pub const ANNOT_BAR_W: f32 = 770.0;
 pub const ANNOT_BAR_H: f32 = 44.0;
 pub const ANNOT_MENU_H: f32 = 40.0;
 pub const ANNOT_BAR_GAP: f32 = 12.0;
@@ -69,8 +69,12 @@ pub fn notice_rect(m: &Monitor, work: &Rect) -> Rect {
 /// The annotation bar: centred under the snip's rectangle, above it when there is no room below, inside its bottom when there is none
 /// above either (a snip of the whole screen). Always on the monitor `m` (the one under the middle of the snip).
 pub fn annot_bar_rect(sel: &Rect, m: &Monitor) -> Rect {
+    annot_bar_rect_width(sel, m, ANNOT_BAR_W)
+}
+
+pub fn annot_bar_rect_width(sel: &Rect, m: &Monitor, width: f32) -> Rect {
     let s = scale_of(m);
-    let (w, h, gap) = ((ANNOT_BAR_W * s).round() as i32, (ANNOT_BAR_H * s).round() as i32, (ANNOT_BAR_GAP * s).round() as i32);
+    let (w, h, gap) = ((width * s).round() as i32, (ANNOT_BAR_H * s).round() as i32, (ANNOT_BAR_GAP * s).round() as i32);
     let w = w.min(m.rect.width());
     let mid = (sel.left + sel.right) / 2;
     let left = (mid - w / 2).clamp(m.rect.left, (m.rect.right - w).max(m.rect.left));

@@ -896,11 +896,10 @@ fn refresh_live_ocr(cx: &mut App) {
             let current = cx.try_global::<Session>().map(|s| s.state.clone());
             if current.as_ref() != Some(&state) { return; }
             state.update(cx, |s, cx| {
-                if let Some(a) = s.annot.as_mut() {
-                    if a.live.generation == generation && a.doc.sel == region {
-                        if let Some(output) = result { a.live.words = output.words; }
-                        cx.notify();
-                    }
+                if let Some(a) = s.annot.as_mut()
+                    && a.live.generation == generation && a.doc.sel == region {
+                    if let Some(output) = result { a.live.words = output.words; }
+                    cx.notify();
                 }
             });
         });
@@ -1118,6 +1117,7 @@ fn pin_annot(cx: &mut App) {
 fn open_pin(frame: crate::snip::frame::Frame, region: Rect, on: usize, monitors: &[Monitor], cx: &mut App) {
     let Some(m) = monitors.get(on) else { return ended(cx) };
     let (width, height) = (frame.width, frame.height);
+    let ocr_job = cx.try_global::<Settings>().filter(|s| s.auto_ocr).map(|s| (frame.bgra.clone(), s.ocr_language.clone()));
     let Some(src) = Source::from_frame(region, frame) else { return ended(cx) };
     let image = src.image;
     let infos = crate::win::monitors::list();
@@ -1134,6 +1134,19 @@ fn open_pin(frame: crate::snip::frame::Frame, region: Rect, on: usize, monitors:
     };
     let Ok(hwnd) = handle.update(cx, |_, window, _| hwnd_of(window)) else { return };
     pin::place_pinned(hwnd, region);
+    if let Some((bytes, lang)) = ocr_job {
+        cx.spawn(async move |cx| {
+            let result = cx.background_executor().spawn(async move {
+                crate::win::ocr::recognize_bgra_full(&bytes, width, height, Some(&lang))
+            }).await;
+            cx.update(|cx| {
+                match result {
+                    Ok(output) => { let _ = handle.update(cx, |v, _, cx| v.set_words(output.words, cx)); }
+                    Err(e) => log::warn!("pinned OCR: {e}"),
+                }
+            });
+        }).detach();
+    }
 }
 
 /// The overlay's windows close and the session ends. Returns what it held, so that the caller can still use its state.

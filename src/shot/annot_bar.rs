@@ -71,7 +71,18 @@ pub struct AnnotBarView {
 
 impl AnnotBarView {
     pub fn new(state: Entity<State>, window: &mut Window, base: crate::rect::Rect, monitor: crate::snip::geom::Monitor, cx: &mut Context<Self>) -> Self {
-        let sub = cx.observe(&state, |_, _, cx| cx.notify());
+        let sub = cx.observe(&state, |this, state, cx| {
+            let Some(a) = state.read(cx).annot.as_ref() else { return };
+            let extra = match a.doc.tool { Tool::Censor => 99., Tool::Number => 39., _ => 0. };
+            let next = super::plan::annot_bar_rect_width(&a.doc.sel, &this.monitor, super::plan::ANNOT_BAR_W + extra);
+            if next != this.base {
+                this.base = next;
+                let rect = if this.menu.is_some() { super::plan::annot_menu_rect(next, &this.monitor) } else { next };
+                let hwnd = this.hwnd;
+                cx.spawn(async move |_, _| { crate::snip::place::place_small(hwnd, rect); }).detach();
+            }
+            cx.notify();
+        });
         let hwnd = super::hwnd_of(window);
         AnnotBarView { menu: None, base, monitor, state, hwnd, popup: PopupGlass::none(), _watch: None, _sub: sub }
     }
@@ -239,7 +250,7 @@ impl Render for AnnotBarView {
         let row = h_flex().h(px(super::plan::ANNOT_BAR_H)).w_full().items_center()
             .gap(px(2.)).child(tools).child(sep(&c))
             .child(colour_button).child(size_button).child(sep(&c))
-            .child(div().flex_1()).child(actions);
+            .child(actions);
         let menu_above = super::plan::annot_menu_rect(self.base, &self.monitor).top < self.base.top;
         let menu = self.menu.map(|which| {
             let panel = h_flex().h(px(super::plan::ANNOT_MENU_H)).w_full()
