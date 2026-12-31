@@ -61,6 +61,7 @@ enum Menu { Colour, Size, Save }
 pub struct AnnotBarView {
     menu: Option<Menu>,
     menu_anchor: f32,
+    menu_only: bool,
     base: crate::rect::Rect,
     monitor: crate::snip::geom::Monitor,
     state: Entity<State>,
@@ -70,35 +71,77 @@ pub struct AnnotBarView {
     _sub: Subscription,
 }
 
+struct MenuHost(WindowHandle<AnnotBarView>);
+impl Global for MenuHost {}
+
+pub(super) fn close_menu(cx: &mut App) {
+    if cx.has_global::<MenuHost>() {
+        let host = cx.remove_global::<MenuHost>();
+        let _ = host.0.update(cx, |_, window, _| window.remove_window());
+    }
+}
+
 impl AnnotBarView {
     pub fn new(state: Entity<State>, window: &mut Window, base: crate::rect::Rect, monitor: crate::snip::geom::Monitor, cx: &mut Context<Self>) -> Self {
         let sub = cx.observe(&state, |this, state, cx| {
+            if this.menu_only { cx.notify(); return; }
             let Some(a) = state.read(cx).annot.as_ref() else { return };
             let extra = match a.doc.tool { Tool::Censor => 99., Tool::Number => 39., _ => 0. };
             let next = super::plan::annot_bar_rect_width(&a.doc.sel, &this.monitor, super::plan::ANNOT_BAR_W + extra);
             if next != this.base {
                 this.base = next;
-                let rect = if this.menu.is_some() { super::plan::annot_menu_rect(next, &this.monitor) } else { next };
+                let rect = next;
+                this.menu = None;
+                cx.defer(close_menu);
                 let hwnd = this.hwnd;
                 cx.spawn(async move |_, _| { crate::snip::place::place_small(hwnd, rect); }).detach();
             }
             cx.notify();
         });
         let hwnd = super::hwnd_of(window);
-        AnnotBarView { menu: None, menu_anchor: 0., base, monitor, state, hwnd, popup: PopupGlass::none(), _watch: None, _sub: sub }
+        AnnotBarView { menu: None, menu_anchor: 0., menu_only: false, base, monitor, state, hwnd, popup: PopupGlass::none(), _watch: None, _sub: sub }
     }
 
     fn set_menu(&mut self, menu: Option<Menu>, cx: &mut Context<Self>) {
-        let rect = if menu.is_some() { super::plan::annot_menu_rect(self.base, &self.monitor) } else { self.base };
         self.menu = menu;
-        let hwnd = self.hwnd;
-        cx.spawn(async move |_, _| { crate::snip::place::place_small(hwnd, rect); }).detach();
+        let (base, monitor, state, anchor) = (self.base, self.monitor, self.state.clone(), self.menu_anchor);
+        cx.defer(move |cx| {
+            close_menu(cx);
+            let Some(which) = menu else { return };
+            if !cx.has_global::<super::Session>() { return; }
+            let width = match which {
+                Menu::Colour => (STANDARD.len() as f32 + 2.) * 25. + 20.,
+                Menu::Size => 122.,
+                Menu::Save => 240.,
+            };
+            let scale = monitor.scale.max(1.);
+            let w = ((width * scale).round() as i32).min(monitor.rect.width());
+            let h = (48. * scale).round() as i32;
+            let gap = (5. * scale).round() as i32;
+            let x = (base.left + (anchor * scale).round() as i32 - w / 2).clamp(monitor.rect.left, monitor.rect.right - w);
+            let y = if base.bottom + gap + h <= monitor.rect.bottom { base.bottom + gap } else { (base.top - gap - h).max(monitor.rect.top) };
+            let rect = crate::rect::Rect::new(x, y, x + w, y + h);
+            let infos = crate::win::monitors::list();
+            let (x,y,w,h) = crate::win::monitors::logical_bounds(rect, scale);
+            let opts = super::hidden_popup(x,y,w,h,super::display_of(&monitor,&infos,cx),WindowBackgroundAppearance::Transparent);
+            if let Ok(handle) = cx.open_window_sync(opts, move |window,cx| cx.new(|cx| {
+                let mut view = Self::new(state,window,rect,monitor,cx);
+                view.menu_only = true;
+                view.menu = Some(which);
+                view
+            })) {
+                if let Ok(hwnd) = handle.update(cx, |_,window,_| super::hwnd_of(window)) {
+                    crate::snip::place::place_small(hwnd,rect);
+                }
+                cx.set_global(MenuHost(handle));
+            }
+        });
         cx.notify();
     }
 
     fn toggle_menu(&mut self, menu: Menu, x: f32, cx: &mut Context<Self>) {
         self.menu_anchor = x;
-        self.set_menu(if self.menu == Some(menu) { None } else { Some(menu) }, cx);
+        self.set_menu(if self.menu == Some(menu) && cx.has_global::<MenuHost>() { None } else { Some(menu) }, cx);
     }
 
     /// The window has its place and is shown: the glass goes behind it.
@@ -253,34 +296,17 @@ impl Render for AnnotBarView {
             .gap(px(2.)).child(tools).child(sep(&c))
             .child(colour_button).child(size_button).child(sep(&c))
             .child(actions);
-        let menu_above = super::plan::annot_menu_rect(self.base, &self.monitor).top < self.base.top;
-        let menu = self.menu.map(|which| {
-            let width = match which {
-                Menu::Colour => (STANDARD.len() as f32 + 2.) * 25. + 12.,
-                Menu::Size => 112.,
-                Menu::Save => 230.,
-            };
-            let x = self.menu_anchor - width / 2.;
-            let available = f32::from(_window.viewport_size().width);
-            let left = x.clamp(8., (available - width - 8.).max(8.));
-            let panel = h_flex().h(px(super::plan::ANNOT_MENU_H - 4.)).flex_shrink_0().w(px(width.min(available))).ml(px(left - 8.)).px(px(6.))
-                .items_center().justify_start().rounded(px(7.)).border_1().border_color(c.separator).bg(c.field);
-            match which {
-                Menu::Colour => panel.child(colours),
-                Menu::Size => panel.child(sizes),
-                Menu::Save => panel.child(h_flex().id("annot-save-as-menu").gap(px(6.)).items_center().cursor_pointer().child(Icon::new(IconName::FolderOpen).size(px(16.))).child(text::save_as_tip()).on_click(cx.listener(|v, _, _, cx| { v.set_menu(None, cx); cx.defer(|cx| super::annot_do(BarAction::SaveAs, cx)); }))),
-            }
-        });
-        let mut root = div().id("annot-bar").size_full().flex().flex_col()
-            .px(px(8.)).font_family(super::ui_font(cx)).bg(fill)
-            .text_color(c.text).text_size(px(13.));
-        if menu_above {
-            if let Some(panel) = menu { root = root.child(panel); }
-            root.child(row)
-        } else {
-            root = root.child(row);
-            if let Some(panel) = menu { root = root.child(panel); }
-            root
+        let root = div().id("annot-bar").size_full().flex().flex_col()
+            .font_family(super::ui_font(cx)).text_color(c.text).text_size(px(13.));
+        if self.menu_only {
+            let panel = h_flex().size_full().px(px(8.)).items_center().justify_center()
+                .rounded(px(8.)).border_1().border_color(c.separator).bg(c.field);
+            return root.child(match self.menu {
+                Some(Menu::Colour) => panel.child(colours),
+                Some(Menu::Size) => panel.child(sizes),
+                _ => panel.child(h_flex().id("annot-save-as-menu").gap(px(6.)).items_center().cursor_pointer().child(Icon::new(IconName::FolderOpen).size(px(16.))).child(text::save_as_tip()).on_click(cx.listener(|v, _, _, cx| { v.set_menu(None, cx); cx.defer(|cx| super::annot_do(BarAction::SaveAs, cx)); }))),
+            });
         }
+        root.px(px(8.)).bg(fill).child(row)
     }
 }

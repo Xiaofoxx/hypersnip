@@ -805,6 +805,7 @@ pub(crate) enum Ptr {
 }
 
 pub(crate) fn annot_pointer(kind: Ptr, p: (f32, f32), shift: bool, cx: &mut App) {
+    if kind == Ptr::Down { annot_bar::close_menu(cx); }
     use crate::annot::gesture::Done;
     let Some(state) = cx.try_global::<Session>().map(|s| s.state.clone()) else { return };
     let done = state.update(cx, |s, cx| {
@@ -1149,6 +1150,7 @@ fn open_pin(frame: crate::snip::frame::Frame, region: Rect, on: usize, monitors:
 
 /// The overlay's windows close and the session ends. Returns what it held, so that the caller can still use its state.
 fn close_session(cx: &mut App) -> Option<Session> {
+    annot_bar::close_menu(cx);
     if !cx.has_global::<Session>() {
         return None;
     }
