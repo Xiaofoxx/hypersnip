@@ -259,7 +259,7 @@ fn list_children(windows: &[Win]) -> Vec<(isize, Win)> {
     }
     let mut all = Vec::new();
     for parent in windows {
-        let mut pair = (*parent, Vec::new());
+        let mut pair = (*parent, Vec::<(isize, Win)>::new());
         unsafe { let _ = EnumChildWindows(Some(HWND(parent.hwnd as *mut _)), Some(child), LPARAM(&mut pair as *mut _ as isize)); }
         all.extend(pair.1);
     }
