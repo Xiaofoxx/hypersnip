@@ -83,7 +83,6 @@ pub struct PinView {
     focus: FocusHandle,
     live: super::ocr_layer::LiveText,
     opacity: f32,
-    ocr_status: String,
 }
 
 impl PinView {
@@ -92,16 +91,15 @@ impl PinView {
             super::pin_closed(cx);
         })
         .detach();
-        PinView { image, base_w, base_h, scale: 1.0, focus: cx.focus_handle(), live: Default::default(), opacity: 1.0, ocr_status: "OCR…".into() }
+        PinView { image, base_w, base_h, scale: 1.0, focus: cx.focus_handle(), live: Default::default(), opacity: 1.0 }
     }
 
     pub fn set_ocr_result(&mut self, result: Result<crate::win::ocr::OcrOutput, String>, cx: &mut Context<Self>) {
         match result {
             Ok(output) => {
                 self.live.words = output.words;
-                self.ocr_status = format!("OCR: {} words", self.live.words.len());
             }
-            Err(e) => { self.ocr_status = format!("OCR: {e}"); }
+            Err(e) => log::warn!("pinned OCR: {e}"),
         }
         cx.notify();
     }
@@ -210,7 +208,6 @@ impl Render for PinView {
             .child(img(image).size_full().object_fit(ObjectFit::Fill).opacity(self.opacity))
             .children(highlights)
             .children(text_hits)
-            .child(div().absolute().left(px(4.)).bottom(px(4.)).px(px(5.)).rounded(px(3.)).bg(hsla(0., 0., 0.1, 0.8)).text_color(gpui::white()).text_size(px(11.)).opacity(0.).group_hover("pin", |s| s.opacity(1.)).child(self.ocr_status.clone()))
             .child(
                 div()
                     .id("pin-close")
