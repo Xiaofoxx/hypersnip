@@ -75,6 +75,18 @@ fn resize_pinned(hwnd: isize, width: i32, height: i32) {
     }
 }
 
+fn set_opacity(hwnd: isize, alpha: u8) {
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, SetWindowLongPtrW, SetLayeredWindowAttributes, GWL_EXSTYLE, WS_EX_LAYERED, LWA_ALPHA};
+    use windows::Win32::Foundation::COLORREF;
+    if hwnd == 0 { return; }
+    unsafe {
+        let h = HWND(hwnd as *mut _);
+        let style = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        SetWindowLongPtrW(h, GWL_EXSTYLE, style | WS_EX_LAYERED.0 as isize);
+        let _ = SetLayeredWindowAttributes(h, COLORREF(0), alpha, LWA_ALPHA);
+    }
+}
+
 pub struct PinView {
     image: Arc<RenderImage>,
     base_w: u32,
@@ -82,6 +94,8 @@ pub struct PinView {
     scale: f32,
     focus: FocusHandle,
     live: super::ocr_layer::LiveText,
+    opacity: f32,
+    ocr_status: String,
 }
 
 impl PinView {
@@ -90,11 +104,17 @@ impl PinView {
             super::pin_closed(cx);
         })
         .detach();
-        PinView { image, base_w, base_h, scale: 1.0, focus: cx.focus_handle(), live: Default::default() }
+        PinView { image, base_w, base_h, scale: 1.0, focus: cx.focus_handle(), live: Default::default(), opacity: 1.0, ocr_status: "OCR…".into() }
     }
 
-    pub fn set_words(&mut self, words: Vec<crate::win::ocr::OcrWordBox>, cx: &mut Context<Self>) {
-        self.live.words = words;
+    pub fn set_ocr_result(&mut self, result: Result<crate::win::ocr::OcrOutput, String>, cx: &mut Context<Self>) {
+        match result {
+            Ok(output) => {
+                self.live.words = output.words;
+                self.ocr_status = format!("OCR: {} words", self.live.words.len());
+            }
+            Err(e) => { self.ocr_status = format!("OCR: {e}"); }
+        }
         cx.notify();
     }
 
@@ -115,6 +135,14 @@ impl PinView {
             ScrollDelta::Pixels(p) => f32::from(p.y) / 40.0,
         };
         if dy == 0.0 {
+            return;
+        }
+        if ev.modifiers.shift {
+            self.opacity = (self.opacity + if dy > 0.0 { 0.05 } else { -0.05 }).clamp(0.15, 1.0);
+            let hwnd = super::hwnd_of(window);
+            let alpha = (self.opacity * 255.).round() as u8;
+            cx.spawn(async move |_, _| set_opacity(hwnd, alpha)).detach();
+            cx.notify();
             return;
         }
         let factor = if dy > 0.0 { 1.1 } else { 1.0 / 1.1 };
@@ -152,6 +180,7 @@ impl Render for PinView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                    crate::snip::place::take_front(super::hwnd_of(window));
                     this.focus.focus(window, cx);
                     let p = this.local(ev.position, window);
                     if ev.modifiers.alt || !this.live.pointer(super::Ptr::Down, p) {
@@ -193,6 +222,7 @@ impl Render for PinView {
             // filled: the window's shape is a pixel off the picture's, and the strip left beside it showed as a white line (issue 21)
             .child(img(image).size_full().object_fit(ObjectFit::Fill))
             .children(highlights)
+            .child(div().absolute().left(px(4.)).bottom(px(4.)).px(px(5.)).rounded(px(3.)).bg(hsla(0., 0., 0.1, 0.8)).text_color(gpui::white()).text_size(px(11.)).opacity(0.).group_hover("pin", |s| s.opacity(1.)).child(self.ocr_status.clone()))
             .child(
                 div()
                     .id("pin-close")

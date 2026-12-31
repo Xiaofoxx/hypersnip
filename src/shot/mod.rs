@@ -1117,7 +1117,7 @@ fn pin_annot(cx: &mut App) {
 fn open_pin(frame: crate::snip::frame::Frame, region: Rect, on: usize, monitors: &[Monitor], cx: &mut App) {
     let Some(m) = monitors.get(on) else { return ended(cx) };
     let (width, height) = (frame.width, frame.height);
-    let ocr_job = cx.try_global::<Settings>().filter(|s| s.auto_ocr).map(|s| (frame.bgra.clone(), s.ocr_language.clone()));
+    let ocr_job = Some((frame.bgra.clone(), cx.try_global::<Settings>().map(|s| s.ocr_language.clone()).unwrap_or_default()));
     let Some(src) = Source::from_frame(region, frame) else { return ended(cx) };
     let image = src.image;
     let infos = crate::win::monitors::list();
@@ -1140,10 +1140,7 @@ fn open_pin(frame: crate::snip::frame::Frame, region: Rect, on: usize, monitors:
                 crate::win::ocr::recognize_bgra_full(&bytes, width, height, Some(&lang))
             }).await;
             cx.update(|cx| {
-                match result {
-                    Ok(output) => { let _ = handle.update(cx, |v, _, cx| v.set_words(output.words, cx)); }
-                    Err(e) => log::warn!("pinned OCR: {e}"),
-                }
+                let _ = handle.update(cx, |v, _, cx| v.set_ocr_result(result, cx));
             });
         }).detach();
     }

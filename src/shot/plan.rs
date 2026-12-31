@@ -26,9 +26,9 @@ pub fn toolbar_width(labels: f32) -> f32 {
 pub const TOOLBAR_TOP: f32 = 20.0;
 
 /// Compact single-row annotation bar, in logical pixels.
-pub const ANNOT_BAR_W: f32 = 770.0;
+pub const ANNOT_BAR_W: f32 = 758.0;
 pub const ANNOT_BAR_H: f32 = 44.0;
-pub const ANNOT_MENU_H: f32 = 40.0;
+pub const ANNOT_MENU_H: f32 = 48.0;
 pub const ANNOT_BAR_GAP: f32 = 12.0;
 
 /// The notice's size, logical px (wide enough for Metni kopyala and Save beside the words).

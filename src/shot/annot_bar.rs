@@ -56,7 +56,7 @@ fn censor_icon(m: CensorMode) -> IconName {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Menu { Colour, Size }
+enum Menu { Colour, Size, Save }
 
 pub struct AnnotBarView {
     menu: Option<Menu>,
@@ -89,10 +89,10 @@ impl AnnotBarView {
 
     fn set_menu(&mut self, menu: Option<Menu>, cx: &mut Context<Self>) {
         let rect = if menu.is_some() { super::plan::annot_menu_rect(self.base, &self.monitor) } else { self.base };
-        if crate::snip::place::place_small(self.hwnd, rect) {
-            self.menu = menu;
-            cx.notify();
-        }
+        self.menu = menu;
+        let hwnd = self.hwnd;
+        cx.spawn(async move |_, _| { crate::snip::place::place_small(hwnd, rect); }).detach();
+        cx.notify();
     }
 
     fn toggle_menu(&mut self, menu: Menu, cx: &mut Context<Self>) {
@@ -227,7 +227,7 @@ impl Render for AnnotBarView {
             .child(icon_button("annot-redo", IconName::Redo2, text::redo().into(), false, can_redo, &c, BarAction::Redo, cx))
             .child(sep(&c))
             .child(icon_button("annot-save", IconName::Save, text::save_tip().into(), false, true, &c, BarAction::Save, cx))
-            .child(icon_button("annot-save-as", IconName::FolderOpen, text::save_as_tip().into(), false, true, &c, BarAction::SaveAs, cx))
+            .child(div().id("annot-save-menu").w(px(16.)).h(px(28.)).flex_shrink_0().flex().items_center().justify_center().cursor_pointer().child("▾").on_click(cx.listener(|v, _, _, cx| v.toggle_menu(Menu::Save, cx))))
             .child(icon_button("annot-pin", IconName::Pin, text::pin().into(), false, true, &c, BarAction::Pin, cx))
             .child(icon_button("annot-ocr", IconName::FileText, text::ocr_tip().into(), false, true, &c, BarAction::Ocr, cx))
             .child(icon_button("annot-close", IconName::X, text::close_tip().into(), false, true, &c, BarAction::Close, cx))
@@ -247,17 +247,18 @@ impl Render for AnnotBarView {
             .child(div().size(px(4.0 + 3.0 * size as f32)).rounded_full().bg(c.text))
             .child("▾")
             .on_click(cx.listener(|v, _, _, cx| v.toggle_menu(Menu::Size, cx)));
-        let row = h_flex().h(px(super::plan::ANNOT_BAR_H)).w_full().items_center()
+        let row = h_flex().h(px(super::plan::ANNOT_BAR_H)).flex_shrink_0().w_full().items_center()
             .gap(px(2.)).child(tools).child(sep(&c))
             .child(colour_button).child(size_button).child(sep(&c))
             .child(actions);
         let menu_above = super::plan::annot_menu_rect(self.base, &self.monitor).top < self.base.top;
         let menu = self.menu.map(|which| {
-            let panel = h_flex().h(px(super::plan::ANNOT_MENU_H)).w_full()
+            let panel = h_flex().h(px(super::plan::ANNOT_MENU_H)).flex_shrink_0().w_full()
                 .items_center().justify_center().bg(c.field);
             match which {
                 Menu::Colour => panel.child(colours),
                 Menu::Size => panel.child(sizes),
+                Menu::Save => panel.child(h_flex().id("annot-save-as-menu").gap(px(6.)).items_center().cursor_pointer().child(Icon::new(IconName::FolderOpen).size(px(16.))).child(text::save_as_tip()).on_click(cx.listener(|v, _, _, cx| { v.set_menu(None, cx); cx.defer(|cx| super::annot_do(BarAction::SaveAs, cx)); }))),
             }
         });
         let mut root = div().id("annot-bar").size_full().flex().flex_col()
