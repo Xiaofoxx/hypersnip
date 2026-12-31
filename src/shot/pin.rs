@@ -77,6 +77,7 @@ fn resize_pinned(hwnd: isize, width: i32, height: i32) {
 
 pub struct PinView {
     image: Arc<RenderImage>,
+    original: Arc<RenderImage>,
     base_w: u32,
     base_h: u32,
     scale: f32,
@@ -91,7 +92,7 @@ impl PinView {
             super::pin_closed(cx);
         })
         .detach();
-        PinView { image, base_w, base_h, scale: 1.0, focus: cx.focus_handle(), live: Default::default(), opacity: 1.0 }
+        PinView { original: image.clone(), image, base_w, base_h, scale: 1.0, focus: cx.focus_handle(), live: Default::default(), opacity: 1.0 }
     }
 
     pub fn set_ocr_result(&mut self, result: Result<crate::win::ocr::OcrOutput, String>, cx: &mut Context<Self>) {
@@ -125,7 +126,16 @@ impl PinView {
             return;
         }
         if shift {
-            self.opacity = (self.opacity + if dy > 0.0 { 0.05 } else { -0.05 }).clamp(0.15, 1.0);
+            self.opacity = (self.opacity + 0.02 * dy.signum()).clamp(0.10, 1.0);
+            if let Some(bytes) = self.original.as_bytes(0) {
+                let mut pixels = bytes.to_vec();
+                for pixel in pixels.chunks_exact_mut(4) {
+                    pixel[3] = (pixel[3] as f32 * self.opacity).round() as u8;
+                }
+                if let Some(buf) = image::RgbaImage::from_raw(self.base_w, self.base_h, pixels) {
+                    self.image = Arc::new(RenderImage::new(vec![image::Frame::new(buf)]));
+                }
+            }
             cx.notify();
             return;
         }
@@ -205,7 +215,7 @@ impl Render for PinView {
                 }
             }))
             // filled: the window's shape is a pixel off the picture's, and the strip left beside it showed as a white line (issue 21)
-            .child(img(image).size_full().object_fit(ObjectFit::Fill).opacity(self.opacity))
+            .child(img(image).size_full().object_fit(ObjectFit::Fill))
             .children(highlights)
             .children(text_hits)
             .child(

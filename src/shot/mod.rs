@@ -446,7 +446,7 @@ fn hidden_popup(x: f32, y: f32, w: f32, h: f32, display: Option<DisplayId>, back
 /// The overlay over the captured screen. `chosen`: a region chosen already (a kept snip opened again): it opens with the drawing
 /// tools, and the mode toolbar is not made.
 fn begin(captured: Captured, chosen: Option<Rect>, cx: &mut App) {
-    let Captured { mut shot, monitors, windows, took } = captured;
+    let Captured { mut shot, monitors, windows, children, took } = captured;
     log::info!("snip: {} monitor(s) captured in {} ms, {} window(s) listed", monitors.len(), took.as_millis(), windows.len());
     let mut sources = Vec::with_capacity(shot.parts.len());
     for (rect, f) in shot.parts {
@@ -466,6 +466,7 @@ fn begin(captured: Captured, chosen: Option<Rect>, cx: &mut App) {
     let pointer = crate::snip::place::cursor();
     let on = plan::toolbar_monitor(pointer, &monitors);
     let mut model = Model::new(monitors.clone(), windows);
+    model.set_children(children);
     // (the window under the pointer is outlined from the first frame, before the pointer has moved)
     if let Some(p) = pointer {
         model.pointer_moved(p);
