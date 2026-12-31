@@ -226,8 +226,8 @@ impl Render for AnnotBarView {
             .child(icon_button("annot-undo", IconName::Undo2, text::undo().into(), false, can_undo, &c, BarAction::Undo, cx))
             .child(icon_button("annot-redo", IconName::Redo2, text::redo().into(), false, can_redo, &c, BarAction::Redo, cx))
             .child(sep(&c))
-            .child(icon_button("annot-save", IconName::Save, text::save_tip().into(), false, true, &c, BarAction::Save, cx))
-            .child(div().id("annot-save-menu").w(px(16.)).h(px(28.)).flex_shrink_0().flex().items_center().justify_center().cursor_pointer().child("▾").on_click(cx.listener(|v, _, _, cx| v.toggle_menu(Menu::Save, cx))))
+            .child(h_flex().gap(px(0.)).rounded(px(7.)).bg(c.field).items_center().child(icon_button("annot-save", IconName::Save, text::save_tip().into(), false, true, &c, BarAction::Save, cx))
+            .child(div().id("annot-save-menu").w(px(16.)).h(px(28.)).flex_shrink_0().flex().items_center().justify_center().cursor_pointer().child("▾").on_click(cx.listener(|v, _, _, cx| v.toggle_menu(Menu::Save, cx)))))
             .child(icon_button("annot-pin", IconName::Pin, text::pin().into(), false, true, &c, BarAction::Pin, cx))
             .child(icon_button("annot-ocr", IconName::FileText, text::ocr_tip().into(), false, true, &c, BarAction::Ocr, cx))
             .child(icon_button("annot-close", IconName::X, text::close_tip().into(), false, true, &c, BarAction::Close, cx))
@@ -236,14 +236,14 @@ impl Render for AnnotBarView {
         let colour_button = h_flex()
             .id("annot-colour-menu")
             .w(px(44.)).h(px(28.)).flex_shrink_0().gap(px(3.))
-            .items_center().justify_center().rounded(px(7.)).cursor_pointer()
+            .items_center().justify_center().rounded(px(7.)).bg(c.field).cursor_pointer()
             .child(div().size(px(16.)).rounded_full().bg(hsla_of(color, 1.0)).border_1().border_color(c.separator))
             .child("▾")
             .on_click(cx.listener(|v, _, _, cx| v.toggle_menu(Menu::Colour, cx)));
         let size_button = h_flex()
             .id("annot-size-menu")
             .w(px(44.)).h(px(28.)).flex_shrink_0().gap(px(3.))
-            .items_center().justify_center().rounded(px(7.)).cursor_pointer()
+            .items_center().justify_center().rounded(px(7.)).bg(c.field).cursor_pointer()
             .child(div().size(px(4.0 + 3.0 * size as f32)).rounded_full().bg(c.text))
             .child("▾")
             .on_click(cx.listener(|v, _, _, cx| v.toggle_menu(Menu::Size, cx)));
@@ -253,8 +253,17 @@ impl Render for AnnotBarView {
             .child(actions);
         let menu_above = super::plan::annot_menu_rect(self.base, &self.monitor).top < self.base.top;
         let menu = self.menu.map(|which| {
-            let panel = h_flex().h(px(super::plan::ANNOT_MENU_H)).flex_shrink_0().w_full()
-                .items_center().justify_center().bg(c.field);
+            let extra = match tool { Tool::Censor => 99., Tool::Number => 39., _ => 0. };
+            let anchor = 8. + Tool::ALL.len() as f32 * 30. - 2. + extra + 11.;
+            let (x, width) = match which {
+                Menu::Colour => (anchor, (STANDARD.len() as f32 + 2.) * 25. + 12.),
+                Menu::Size => (anchor + 46., 112.),
+                Menu::Save => (anchor + 92. + 11. + 60. + 11., 230.),
+            };
+            let available = f32::from(_window.viewport_size().width);
+            let left = x.min((available - width - 8.).max(0.));
+            let panel = h_flex().h(px(super::plan::ANNOT_MENU_H - 4.)).flex_shrink_0().w(px(width.min(available))).ml(px(left - 8.)).px(px(6.))
+                .items_center().justify_start().rounded(px(7.)).border_1().border_color(c.separator).bg(c.field);
             match which {
                 Menu::Colour => panel.child(colours),
                 Menu::Size => panel.child(sizes),

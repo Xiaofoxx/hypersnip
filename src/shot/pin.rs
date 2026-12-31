@@ -75,18 +75,6 @@ fn resize_pinned(hwnd: isize, width: i32, height: i32) {
     }
 }
 
-fn set_opacity(hwnd: isize, alpha: u8) {
-    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, SetWindowLongPtrW, SetLayeredWindowAttributes, GWL_EXSTYLE, WS_EX_LAYERED, LWA_ALPHA};
-    use windows::Win32::Foundation::COLORREF;
-    if hwnd == 0 { return; }
-    unsafe {
-        let h = HWND(hwnd as *mut _);
-        let style = GetWindowLongPtrW(h, GWL_EXSTYLE);
-        SetWindowLongPtrW(h, GWL_EXSTYLE, style | WS_EX_LAYERED.0 as isize);
-        let _ = SetLayeredWindowAttributes(h, COLORREF(0), alpha, LWA_ALPHA);
-    }
-}
-
 pub struct PinView {
     image: Arc<RenderImage>,
     base_w: u32,
@@ -130,18 +118,16 @@ impl PinView {
     }
 
     fn zoom(&mut self, ev: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let shift = ev.modifiers.shift || unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x10) < 0 };
         let dy = match ev.delta {
-            ScrollDelta::Lines(p) => p.y,
-            ScrollDelta::Pixels(p) => f32::from(p.y) / 40.0,
+            ScrollDelta::Lines(p) => if shift && p.y == 0. { p.x } else { p.y },
+            ScrollDelta::Pixels(p) => if shift && f32::from(p.y) == 0. { f32::from(p.x) / 40. } else { f32::from(p.y) / 40. },
         };
         if dy == 0.0 {
             return;
         }
-        if ev.modifiers.shift {
+        if shift {
             self.opacity = (self.opacity + if dy > 0.0 { 0.05 } else { -0.05 }).clamp(0.15, 1.0);
-            let hwnd = super::hwnd_of(window);
-            let alpha = (self.opacity * 255.).round() as u8;
-            cx.spawn(async move |_, _| set_opacity(hwnd, alpha)).detach();
             cx.notify();
             return;
         }
@@ -167,6 +153,7 @@ impl Render for PinView {
         let size = window.viewport_size();
         let sx = f32::from(size.width) / self.base_w as f32;
         let sy = f32::from(size.height) / self.base_h as f32;
+        let text_hits = self.live.words.iter().map(|w| div().absolute().left(px(w.x * sx)).top(px(w.y * sy)).w(px(w.width * sx)).h(px(w.height * sy)).cursor_text()).collect::<Vec<_>>();
         let highlights = self.live.selected_words().iter().map(|w| div().absolute().left(px(w.x * sx)).top(px(w.y * sy)).w(px(w.width * sx)).h(px(w.height * sy)).bg(hsla(0.60, 0.90, 0.55, 0.35))).collect::<Vec<_>>();
         div()
             .id("pin-window")
@@ -220,8 +207,9 @@ impl Render for PinView {
                 }
             }))
             // filled: the window's shape is a pixel off the picture's, and the strip left beside it showed as a white line (issue 21)
-            .child(img(image).size_full().object_fit(ObjectFit::Fill))
+            .child(img(image).size_full().object_fit(ObjectFit::Fill).opacity(self.opacity))
             .children(highlights)
+            .children(text_hits)
             .child(div().absolute().left(px(4.)).bottom(px(4.)).px(px(5.)).rounded(px(3.)).bg(hsla(0., 0., 0.1, 0.8)).text_color(gpui::white()).text_size(px(11.)).opacity(0.).group_hover("pin", |s| s.opacity(1.)).child(self.ocr_status.clone()))
             .child(
                 div()

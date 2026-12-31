@@ -1122,7 +1122,7 @@ fn open_pin(frame: crate::snip::frame::Frame, region: Rect, on: usize, monitors:
     let image = src.image;
     let infos = crate::win::monitors::list();
     let (x, y, w, h) = crate::win::monitors::logical_bounds(region, m.scale);
-    let opts = hidden_popup(x, y, w, h, display_of(m, &infos, cx), WindowBackgroundAppearance::Opaque);
+    let opts = hidden_popup(x, y, w, h, display_of(m, &infos, cx), WindowBackgroundAppearance::Transparent);
     PINNED.fetch_add(1, Ordering::Relaxed);
     let handle = match cx.open_window_sync(opts, move |_window, cx| cx.new(|cx| PinView::new(image, width, height, cx))) {
         Ok(h) => h,
