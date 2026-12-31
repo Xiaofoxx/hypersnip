@@ -1,7 +1,4 @@
-//! The annotation bar: the window that stands beside the snip once a region is chosen. Two rows: the tools (and, with the censor, its
-//! three kinds), then the colours, the three sizes, undo and redo, and the actions (Copy, Save, Pin, Close). Like the other small
-//! windows it is on HyperGlass when rustyfiles is, a plain card until then, and it never takes the foreground (see `mod.rs`): a click on
-//! a button is a click and nothing changes hands, and the keys are read by the keyboard hook (see `annot/mod.rs`).
+//! Compact annotation toolbar with expandable colour and stroke-size menus.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex};
@@ -58,7 +55,13 @@ fn censor_icon(m: CensorMode) -> IconName {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Menu { Colour, Size }
+
 pub struct AnnotBarView {
+    menu: Option<Menu>,
+    base: crate::rect::Rect,
+    monitor: crate::snip::geom::Monitor,
     state: Entity<State>,
     hwnd: isize,
     popup: PopupGlass,
@@ -67,10 +70,22 @@ pub struct AnnotBarView {
 }
 
 impl AnnotBarView {
-    pub fn new(state: Entity<State>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(state: Entity<State>, window: &mut Window, base: crate::rect::Rect, monitor: crate::snip::geom::Monitor, cx: &mut Context<Self>) -> Self {
         let sub = cx.observe(&state, |_, _, cx| cx.notify());
         let hwnd = super::hwnd_of(window);
-        AnnotBarView { state, hwnd, popup: PopupGlass::none(), _watch: None, _sub: sub }
+        AnnotBarView { menu: None, base, monitor, state, hwnd, popup: PopupGlass::none(), _watch: None, _sub: sub }
+    }
+
+    fn set_menu(&mut self, menu: Option<Menu>, cx: &mut Context<Self>) {
+        let rect = if menu.is_some() { super::plan::annot_menu_rect(self.base, &self.monitor) } else { self.base };
+        if crate::snip::place::place_small(self.hwnd, rect) {
+            self.menu = menu;
+            cx.notify();
+        }
+    }
+
+    fn toggle_menu(&mut self, menu: Menu, cx: &mut Context<Self>) {
+        self.set_menu(if self.menu == Some(menu) { None } else { Some(menu) }, cx);
     }
 
     /// The window has its place and is shown: the glass goes behind it.
@@ -95,7 +110,7 @@ fn icon_button(id: impl Into<ElementId>, icon: IconName, tip: SharedString, on: 
     let (accent, on_accent, hover, pressed) = (c.accent, c.on_accent, c.hover, c.pressed);
     h_flex()
         .id(id)
-        .size(px(32.))
+        .size(px(28.))
         .flex_shrink_0()
         .items_center()
         .justify_center()
@@ -106,7 +121,7 @@ fn icon_button(id: impl Into<ElementId>, icon: IconName, tip: SharedString, on: 
         .when(!on && enabled, move |d| d.hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed)))
         .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
         .child(Icon::new(icon).size(px(16.)))
-        .when(enabled, |d| d.on_click(cx.listener(move |_, _, _, cx| cx.defer(move |cx| super::annot_do(action, cx)))))
+        .when(enabled, |d| d.on_click(cx.listener(move |v, _, _, cx| { if v.menu.is_some() { v.set_menu(None, cx); } cx.defer(move |cx| super::annot_do(action, cx)); })))
 }
 
 /// A round colour swatch.
@@ -125,7 +140,7 @@ fn swatch(id: impl Into<ElementId>, color: Hsla, rgb: Color, active: bool, tip: 
         .border_color(if active { accent } else { hsla(0., 0., 0., 0.) })
         .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
         .child(div().size(px(16.)).rounded_full().bg(color).border_1().border_color(line))
-        .on_click(cx.listener(move |_, _, _, cx| cx.defer(move |cx| super::annot_do(BarAction::Colour(rgb), cx))))
+        .on_click(cx.listener(move |v, _, _, cx| { v.set_menu(None, cx); cx.defer(move |cx| super::annot_do(BarAction::Colour(rgb), cx)); }))
 }
 
 fn sep(c: &Colors) -> impl IntoElement {
@@ -190,7 +205,7 @@ impl Render for AnnotBarView {
                     .when(!on, move |d| d.hover(move |s| s.bg(hover)))
                     .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(text::size_name(ix)).build(w, cx))
                     .child(div().size(px(dot)).rounded_full().bg(if on { on_accent } else { c.text }))
-                    .on_click(cx.listener(move |_, _, _, cx| cx.defer(move |cx| super::annot_do(BarAction::Size(ix), cx)))),
+                    .on_click(cx.listener(move |v, _, _, cx| { v.set_menu(None, cx); cx.defer(move |cx| super::annot_do(BarAction::Size(ix), cx)); })),
             );
         }
 
@@ -200,26 +215,50 @@ impl Render for AnnotBarView {
             .child(icon_button("annot-undo", IconName::Undo2, text::undo().into(), false, can_undo, &c, BarAction::Undo, cx))
             .child(icon_button("annot-redo", IconName::Redo2, text::redo().into(), false, can_redo, &c, BarAction::Redo, cx))
             .child(sep(&c))
-            .child(icon_button("annot-copy", IconName::Copy, text::copy().into(), false, true, &c, BarAction::Copy, cx))
             .child(icon_button("annot-save", IconName::Save, text::save_tip().into(), false, true, &c, BarAction::Save, cx))
             .child(icon_button("annot-save-as", IconName::FolderOpen, text::save_as_tip().into(), false, true, &c, BarAction::SaveAs, cx))
             .child(icon_button("annot-pin", IconName::Pin, text::pin().into(), false, true, &c, BarAction::Pin, cx))
             .child(icon_button("annot-ocr", IconName::FileText, text::ocr_tip().into(), false, true, &c, BarAction::Ocr, cx))
-            .child(icon_button("annot-close", IconName::X, text::close_tip().into(), false, true, &c, BarAction::Close, cx));
+            .child(icon_button("annot-close", IconName::X, text::close_tip().into(), false, true, &c, BarAction::Close, cx))
+            .child(icon_button("annot-copy", IconName::Copy, text::copy().into(), false, true, &c, BarAction::Copy, cx));
 
-        div()
-            .id("annot-bar")
-            .size_full()
-            .flex()
-            .flex_col()
-            .justify_center()
-            .gap(px(4.))
-            .px(px(8.))
-            .font_family(super::ui_font(cx))
-            .bg(fill)
-            .text_color(c.text)
-            .text_size(px(13.))
-            .child(tools)
-            .child(h_flex().gap(px(6.)).items_center().child(colours).child(sep(&c)).child(sizes).child(sep(&c)).child(actions))
+        let colour_button = h_flex()
+            .id("annot-colour-menu")
+            .w(px(44.)).h(px(28.)).flex_shrink_0().gap(px(3.))
+            .items_center().justify_center().rounded(px(7.)).cursor_pointer()
+            .child(div().size(px(16.)).rounded_full().bg(hsla_of(color, 1.0)).border_1().border_color(c.separator))
+            .child("▾")
+            .on_click(cx.listener(|v, _, _, cx| v.toggle_menu(Menu::Colour, cx)));
+        let size_button = h_flex()
+            .id("annot-size-menu")
+            .w(px(44.)).h(px(28.)).flex_shrink_0().gap(px(3.))
+            .items_center().justify_center().rounded(px(7.)).cursor_pointer()
+            .child(div().size(px(4.0 + 3.0 * size as f32)).rounded_full().bg(c.text))
+            .child("▾")
+            .on_click(cx.listener(|v, _, _, cx| v.toggle_menu(Menu::Size, cx)));
+        let row = h_flex().h(px(super::plan::ANNOT_BAR_H)).w_full().items_center()
+            .gap(px(2.)).child(tools).child(sep(&c))
+            .child(colour_button).child(size_button).child(sep(&c))
+            .child(div().flex_1()).child(actions);
+        let menu_above = super::plan::annot_menu_rect(self.base, &self.monitor).top < self.base.top;
+        let menu = self.menu.map(|which| {
+            let panel = h_flex().h(px(super::plan::ANNOT_MENU_H)).w_full()
+                .items_center().justify_center().bg(c.field);
+            match which {
+                Menu::Colour => panel.child(colours),
+                Menu::Size => panel.child(sizes),
+            }
+        });
+        let mut root = div().id("annot-bar").size_full().flex().flex_col()
+            .px(px(8.)).font_family(super::ui_font(cx)).bg(fill)
+            .text_color(c.text).text_size(px(13.));
+        if menu_above {
+            if let Some(panel) = menu { root = root.child(panel); }
+            root.child(row)
+        } else {
+            root = root.child(row);
+            if let Some(panel) = menu { root = root.child(panel); }
+            root
+        }
     }
 }

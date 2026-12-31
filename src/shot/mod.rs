@@ -763,7 +763,7 @@ fn select_with(region: Rect, tools: bool, cx: &mut App) {
     let (x, y, w, h) = crate::win::monitors::logical_bounds(bar_rect, m.scale);
     let opts = hidden_popup(x, y, w, h, display_of(&m, &infos, cx), WindowBackgroundAppearance::Transparent);
     let st = state.clone();
-    match cx.open_window_sync(opts, move |window, cx| cx.new(|cx| AnnotBarView::new(st, window, cx))) {
+    match cx.open_window_sync(opts, move |window, cx| cx.new(|cx| AnnotBarView::new(st, window, bar_rect, m, cx))) {
         Ok(handle) => {
             let hwnd = handle.update(cx, |_, window, _| hwnd_of(window)).unwrap_or(0);
             cx.update_global::<Session, _>(|s, _| s.annot_bar = Some(handle));
